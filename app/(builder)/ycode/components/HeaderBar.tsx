@@ -454,6 +454,13 @@ export default function HeaderBar({
                 <DropdownMenuSeparator />
               </>
             )}
+            <DropdownMenuItem
+              onClick={() => router.push('/ycode/sites')}
+            >
+              Sites (painel)
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+
             {canManageSettings && (
               <DropdownMenuItem
                 onClick={() => router.push('/ycode/settings/general')}

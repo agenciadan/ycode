@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { unstable_cache } from 'next/cache';
+import { tenantCache as unstable_cache } from '@/lib/tenant-cache';
 import { buildAllPagesTag, buildRouteTag } from '@/lib/cache-tags';
 import { getDocumentSlugPath } from '@/lib/document-path';
 import { fetchErrorPage, fetchPageByPathForMetadata, slimPageData } from '@/lib/page-fetcher';

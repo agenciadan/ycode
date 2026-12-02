@@ -23,6 +23,11 @@ import type { Knex } from 'knex';
  */
 
 export async function up(knex: Knex): Promise<void> {
+  // The function reads unqualified tables, so its search_path must be the schema
+  // it is created in (`public` for the default site, the site's schema otherwise).
+  const { rows } = await knex.raw('SELECT current_schema() AS schema');
+  const schema = String(rows[0].schema).replace(/[^a-z0-9_]/gi, '');
+
   await knex.raw(`
     CREATE OR REPLACE FUNCTION get_collection_item_values(
       p_item_ids UUID[],
@@ -32,7 +37,7 @@ export async function up(knex: Knex): Promise<void> {
     RETURNS JSONB
     LANGUAGE sql
     STABLE
-    SET search_path = public
+    SET search_path = ${schema}
     AS $$
       SELECT COALESCE(jsonb_object_agg(item_id, fields), '{}'::jsonb)
       FROM (

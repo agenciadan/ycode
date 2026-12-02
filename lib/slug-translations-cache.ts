@@ -6,7 +6,7 @@
 
 import 'server-only';
 
-import { unstable_cache } from 'next/cache';
+import { tenantCache as unstable_cache } from '@/lib/tenant-cache';
 import { buildAllPagesTag, buildGlobalSettingsTag } from '@/lib/cache-tags';
 import { groupTranslationsByLocale } from '@/lib/locale-runtime';
 import { getSlugTranslationsForLocales } from '@/lib/repositories/translationRepository';

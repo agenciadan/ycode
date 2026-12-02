@@ -477,7 +477,7 @@ export async function loadSchemaInfo(
   const { rows } = await db.raw<{ rows: { table_name: string; column_name: string; data_type: string }[] }>(
     `SELECT table_name, column_name, data_type
      FROM information_schema.columns
-     WHERE table_schema = 'public'
+     WHERE table_schema = current_schema()
        AND table_name = ANY(?)`,
     [tableNames]
   );

@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { unstable_cache } from 'next/cache';
+import { tenantCache as unstable_cache } from '@/lib/tenant-cache';
 import { buildAllPagesTag, buildGlobalSettingsTag } from '@/lib/cache-tags';
 import { htmlLangFromLocales, prefixedLocaleCodeFromLocales } from '@/lib/html-lang';
 import { getAllLocales } from '@/lib/repositories/localeRepository';

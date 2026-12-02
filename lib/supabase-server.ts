@@ -19,6 +19,9 @@ import { withLimit } from './supabase-limiter';
  */
 export const tenantStore = new AsyncLocalStorage<string>();
 
+/** Site IDs are Postgres schema names: lowercase, digits and underscores only. */
+export const TENANT_ID_PATTERN = /^[a-z][a-z0-9_]{2,40}$/;
+
 /** Run an async function with an explicit tenant context. */
 export function runWithTenantId<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
   return tenantStore.run(tenantId, fn);
@@ -50,16 +53,17 @@ async function getSupabaseCredentials(): Promise<SupabaseCredentials | null> {
 export const getSupabaseConfig = getSupabaseCredentials;
 
 const globalForSupabase = globalThis as unknown as {
-  __supabaseClient?: SupabaseClient;
-  __supabaseCredKey?: string;
+  __supabaseClients?: Map<string, SupabaseClient>;
 };
 
 /**
  * Get Supabase client with service role key (admin access)
  *
- * Stored on globalThis so the client survives Next.js HMR in dev mode.
- * Module-level variables get reset on each hot reload, which would
- * orphan any in-flight requests on the old client.
+ * Multi-site: each site lives in its own Postgres schema. The client for a site
+ * is created with `db.schema` set to that schema, so PostgREST routes every
+ * query to it. The default site (no tenant) keeps using `public`.
+ * Clients are cached per credentials + schema on globalThis so they survive
+ * Next.js HMR in dev mode.
  */
 export async function getSupabaseAdmin(tenantId?: string): Promise<SupabaseClient | null> {
   const creds = await getSupabaseCredentials();
@@ -69,25 +73,27 @@ export async function getSupabaseAdmin(tenantId?: string): Promise<SupabaseClien
     return null;
   }
 
-  const credKey = `${creds.projectUrl}:${creds.serviceRoleKey}`;
-  if (globalForSupabase.__supabaseClient && globalForSupabase.__supabaseCredKey === credKey) {
-    return globalForSupabase.__supabaseClient;
-  }
+  const tenant = tenantId ?? (await getTenantIdFromHeaders());
+  const credKey = `${creds.projectUrl}:${creds.serviceRoleKey}:${tenant ?? 'public'}`;
+
+  const clients = (globalForSupabase.__supabaseClients ??= new Map());
+  const cached = clients.get(credKey);
+  if (cached) return cached;
 
   const limitedFetch: typeof globalThis.fetch = (input, init) =>
     withLimit(() => globalThis.fetch(input, init));
 
-  globalForSupabase.__supabaseClient = createClient(creds.projectUrl, creds.serviceRoleKey, {
+  const client = createClient(creds.projectUrl, creds.serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
+    ...(tenant ? { db: { schema: tenant } } : {}),
     global: { fetch: limitedFetch },
-  });
+  }) as unknown as SupabaseClient;
 
-  globalForSupabase.__supabaseCredKey = credKey;
-
-  return globalForSupabase.__supabaseClient;
+  clients.set(credKey, client);
+  return client;
 }
 
 /**
@@ -127,13 +133,25 @@ export async function testSupabaseConnection(
 }
 
 /**
- * Get tenant ID from request headers.
+ * Get the current site (tenant) ID.
  *
- * Base implementation: always returns null (single-tenant, no scoping needed).
- * Overridden via path alias in multi-tenant deployments.
+ * Multi-site: the tenant is the Postgres schema name of the site. It comes from
+ * an explicit context (`runWithTenantId`) or from the `x-tenant-id` request
+ * header, which only the proxy sets (it strips any client-supplied value).
+ * Returns null for the default site (schema `public`).
  */
 export async function getTenantIdFromHeaders(): Promise<string | null> {
-  return null;
+  const explicit = tenantStore.getStore();
+  if (explicit) return explicit;
+
+  try {
+    const { headers } = await import('next/headers');
+    const value = (await headers()).get('x-tenant-id');
+    return value && TENANT_ID_PATTERN.test(value) ? value : null;
+  } catch {
+    // Outside a request (build, scripts)
+    return null;
+  }
 }
 
 /**

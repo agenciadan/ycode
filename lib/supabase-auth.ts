@@ -4,6 +4,7 @@
  */
 
 import { createServerClient } from '@supabase/ssr';
+import { getAuthCookieOptions } from '@/lib/auth-cookie';
 import { cookies } from 'next/headers';
 import { credentials } from '@/lib/credentials';
 import { parseSupabaseConfig } from '@/lib/supabase-config-parser';
@@ -28,6 +29,7 @@ export async function getAuthUser(): Promise<AuthResult | null> {
     const cookieStore = await cookies();
 
     const client = createServerClient(parsed.projectUrl, parsed.anonKey, {
+      cookieOptions: getAuthCookieOptions(),
       cookies: {
         getAll() {
           return cookieStore.getAll();

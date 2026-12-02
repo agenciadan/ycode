@@ -1,4 +1,5 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { getAuthCookieOptions } from '@/lib/auth-cookie';
 import { cookies } from 'next/headers';
 import { credentials } from './credentials';
 import { parseSupabaseConfig } from './supabase-config-parser';
@@ -20,6 +21,7 @@ export async function createRouteClient() {
   const cookieStore = await cookies();
 
   return createServerClient(parsed.projectUrl, parsed.anonKey, {
+    cookieOptions: getAuthCookieOptions(),
     cookies: {
       get(name: string) {
         return cookieStore.get(name)?.value;

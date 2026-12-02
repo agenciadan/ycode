@@ -30,12 +30,12 @@ async function ensureMigrationsTable(knex: any): Promise<void> {
     });
 
     // Revoke any public or client-facing access
-    await knex.raw('REVOKE ALL ON public.migrations FROM PUBLIC');
-    await knex.raw('REVOKE ALL ON public.migrations FROM anon');
-    await knex.raw('REVOKE ALL ON public.migrations FROM authenticated');
+    await knex.raw('REVOKE ALL ON migrations FROM PUBLIC');
+    await knex.raw('REVOKE ALL ON migrations FROM anon');
+    await knex.raw('REVOKE ALL ON migrations FROM authenticated');
 
     // Grant only to the internal DB role(s) that perform migrations
-    await knex.raw('GRANT SELECT, INSERT, UPDATE, DELETE ON public.migrations TO postgres');
+    await knex.raw('GRANT SELECT, INSERT, UPDATE, DELETE ON migrations TO postgres');
   }
 }
 

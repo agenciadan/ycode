@@ -1,5 +1,6 @@
 import knex, { Knex } from 'knex';
 import knexfileConfig from '../knexfile';
+import { getTenantIdFromHeaders } from './supabase-server';
 
 /**
  * Knex Client for Ycode Migrations
@@ -13,15 +14,26 @@ import knexfileConfig from '../knexfile';
  * connections until the database is exhausted.
  */
 
-const globalForKnex = globalThis as unknown as { __knexInstance?: Knex };
+const globalForKnex = globalThis as unknown as { __knexInstances?: Map<string, Knex> };
+
+const DEFAULT_KEY = '__default__';
 
 /**
- * Get or create knex instance
+ * Get or create the knex instance for a site.
+ *
+ * Multi-site: each site has its own Postgres schema. A site's instance sets
+ * `searchPath` to that schema, so unqualified table names (and the migrations
+ * table) resolve inside it. The default site keeps the connection's own default
+ * search path (`public`).
  */
-export async function getKnexClient(): Promise<Knex> {
-  if (globalForKnex.__knexInstance) {
-    return globalForKnex.__knexInstance;
-  }
+export async function getKnexClient(tenantId?: string | null): Promise<Knex> {
+  // `null` means the default site explicitly; `undefined` means "the current request's site"
+  const tenant = tenantId === undefined ? await getTenantIdFromHeaders() : tenantId;
+  const key = tenant ?? DEFAULT_KEY;
+
+  const instances = (globalForKnex.__knexInstances ??= new Map());
+  const existing = instances.get(key);
+  if (existing) return existing;
 
   const environment = process.env.NODE_ENV || 'development';
   const config = knexfileConfig[environment];
@@ -30,19 +42,27 @@ export async function getKnexClient(): Promise<Knex> {
     throw new Error(`No knex configuration found for environment: ${environment}`);
   }
 
-  globalForKnex.__knexInstance = knex(config);
+  const instance = knex(
+    tenant ? { ...config, searchPath: [tenant, 'extensions'] } : config
+  );
+  instances.set(key, instance);
 
-  return globalForKnex.__knexInstance;
+  return instance;
 }
 
 /**
- * Close knex connection
+ * Close the knex connection of one site (the current request's site by default).
+ * Other sites' pools stay open: requests for them may be in flight.
  */
-export async function closeKnexClient(): Promise<void> {
-  if (globalForKnex.__knexInstance) {
-    await globalForKnex.__knexInstance.destroy();
-    globalForKnex.__knexInstance = undefined;
-  }
+export async function closeKnexClient(tenantId?: string | null): Promise<void> {
+  const tenant = tenantId === undefined ? await getTenantIdFromHeaders() : tenantId;
+  const key = tenant ?? DEFAULT_KEY;
+  const instances = globalForKnex.__knexInstances;
+  const instance = instances?.get(key);
+  if (!instance) return;
+
+  instances!.delete(key);
+  await instance.destroy();
 }
 
 /**

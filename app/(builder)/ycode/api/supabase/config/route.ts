@@ -42,6 +42,7 @@ export async function GET() {
       data: {
         url: parsed.projectUrl,
         anonKey: parsed.anonKey,
+        cookieDomain: process.env.AUTH_COOKIE_DOMAIN || null,
       },
     });
   } catch (error) {

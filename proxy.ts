@@ -4,6 +4,8 @@ import type { NextRequest } from 'next/server';
 import { applySecurityHeaders } from '@/lib/security-headers-server';
 import { getSupabaseConfig } from '@/lib/supabase-server';
 import { prefetchYcodePublishedAt } from '@/lib/ycode-html-comment';
+import { SITE_COOKIE, resolveTenant } from '@/lib/sites';
+import { getAuthCookieOptions } from '@/lib/auth-cookie';
 
 /**
  * Public API routes that skip authentication.
@@ -93,6 +95,7 @@ async function verifyApiAuth(request: NextRequest): Promise<NextResponse | null>
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(config.projectUrl, config.anonKey, {
+    cookieOptions: getAuthCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -129,6 +132,19 @@ async function verifyApiAuth(request: NextRequest): Promise<NextResponse | null>
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Multi-site: pick the site from the request host. Never trust a client-sent
+  // x-tenant-id; only the value set here reaches the app. The default site
+  // (schema `public`) answers every host no registered site claims.
+  request.headers.delete('x-tenant-id');
+  const tenantId = await resolveTenant({
+    host: request.headers.get('host'),
+    pathname,
+    siteCookie: request.cookies.get(SITE_COOKIE)?.value,
+  });
+  if (tenantId) {
+    request.headers.set('x-tenant-id', tenantId);
+  }
 
   // MCP endpoints use their own token-based authentication — skip session auth.
   // Cloud overlay proxies MUST also exempt these paths to avoid login redirects.

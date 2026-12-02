@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { cache } from 'react';
-import { unstable_cache } from 'next/cache';
+import { tenantCache as unstable_cache } from '@/lib/tenant-cache';
 import { fetchHomepageOrThrow, fetchPageByPath, reassemblePageData, splitPageData } from '@/lib/page-fetcher';
 import type { PageData, PaginationContext } from '@/lib/page-fetcher';
 

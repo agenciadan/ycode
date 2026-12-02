@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getKnexClient } from '@/lib/knex-client';
-import { getSupabaseAdmin } from '@/lib/supabase-server';
+import { getSupabaseAdmin, getTenantIdFromHeaders } from '@/lib/supabase-server';
+import { listSites } from '@/lib/sites';
 import { STORAGE_BUCKET } from '@/lib/asset-constants';
 import { clearAllCache } from '@/lib/services/cacheService';
 
@@ -15,6 +16,15 @@ export const revalidate = 0;
  */
 export async function POST() {
   try {
+    // The assets bucket is shared by every site: wiping it from one site would
+    // delete the others' files, so a reset is only allowed while no extra site exists.
+    if ((await getTenantIdFromHeaders()) || (await listSites()).length > 0) {
+      return NextResponse.json(
+        { error: 'Resetting the database is disabled while extra sites exist' },
+        { status: 403 }
+      );
+    }
+
     console.log('[POST /ycode/api/devtools/reset-db] Starting database reset...');
 
     const knex = await getKnexClient();
@@ -24,7 +34,7 @@ export async function POST() {
     const tables = await knex.raw(`
       SELECT tablename
       FROM pg_tables
-      WHERE schemaname = 'public'
+      WHERE schemaname = current_schema()
     `);
 
     console.log('[POST /ycode/api/devtools/reset-db] Found ' + tables.rows.length + ' tables');
@@ -59,9 +69,9 @@ export async function POST() {
       DECLARE
         r RECORD;
       BEGIN
-        FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public')
+        FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = current_schema())
         LOOP
-          EXECUTE 'DROP TABLE IF EXISTS public.' || quote_ident(r.tablename) || ' CASCADE';
+          EXECUTE 'DROP TABLE IF EXISTS ' || quote_ident(current_schema()) || '.' || quote_ident(r.tablename) || ' CASCADE';
         END LOOP;
       END $$;
     `);

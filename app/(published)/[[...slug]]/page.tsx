@@ -1,6 +1,6 @@
 import { notFound, redirect, permanentRedirect } from 'next/navigation';
 import { connection } from 'next/server';
-import { unstable_cache } from 'next/cache';
+import { tenantCache as unstable_cache } from '@/lib/tenant-cache';
 import { addCacheTag } from '@vercel/functions';
 import Link from 'next/link';
 import type { Metadata } from 'next';

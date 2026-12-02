@@ -1053,6 +1053,8 @@ type HomepageData = Pick<PageData, 'page' | 'pageLayers' | 'components' | 'local
 
 /** PostgREST error code for a `.single()` query that matched no rows */
 const NO_ROWS_ERROR_CODE = 'PGRST116';
+// Tables not created yet (fresh install before the setup wizard runs migrations).
+const MISSING_TABLE_ERROR_CODES = ['PGRST205', '42P01'];
 
 /**
  * Fetch homepage (index page at root level)
@@ -1091,7 +1093,8 @@ export const fetchHomepageOrThrow = cache(async function fetchHomepageOrThrow(
   const supabase = await getSupabaseAdmin(tenantId);
 
   if (!supabase) {
-    throw new Error('Supabase not configured');
+    // Not configured yet (e.g. image build, or before the setup wizard): no homepage.
+    return null;
   }
 
   // Fetch locales and homepage in parallel
@@ -1102,6 +1105,13 @@ export const fetchHomepageOrThrow = cache(async function fetchHomepageOrThrow(
     supabase.from('locales').select('*').eq('is_published', isPublished).is('deleted_at', null),
     supabase.from('pages').select('*').eq('is_index', true).is('page_folder_id', null).eq('is_published', isPublished).is('deleted_at', null).limit(1).single(),
   ]);
+
+  if (
+    (homepageError && MISSING_TABLE_ERROR_CODES.includes(homepageError.code)) ||
+    (localesError && MISSING_TABLE_ERROR_CODES.includes(localesError.code))
+  ) {
+    return null;
+  }
 
   if (homepageError && homepageError.code !== NO_ROWS_ERROR_CODE) {
     throw new Error(`Failed to fetch homepage: ${homepageError.message}`);

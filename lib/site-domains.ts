@@ -8,7 +8,7 @@ import {
   normalizeHost,
 } from '@/lib/sites';
 import { findForeignRouter } from '@/lib/site-conflicts';
-import { isRouted, listRoutedDomains, routeDomain, routingEnabled } from '@/lib/site-routing';
+import { isRouted, listRoutedDomains, routeDomain, routingEnabled, syncRoutes } from '@/lib/site-routing';
 
 /**
  * Status and connection of custom domains: DNS check, route activation and a
@@ -123,6 +123,9 @@ export async function verifyDomain(domainInput: string, options: { force?: boole
   const dns = await checkDns(domain);
 
   let connected = await isRouted(domain);
+
+  // The proxy file is derived from the database: rewrite it if it was lost or reset
+  if (connected) await syncRoutes();
 
   if (!connected) {
     if (!dns.ok && !options.force) {

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { getKnexClient } from '@/lib/knex-client';
 import { ensureRegistry, normalizeHost } from '@/lib/sites';
 
@@ -86,8 +86,12 @@ function buildConfig(domains: string[]): string {
 export async function syncRoutes(): Promise<void> {
   if (!routingEnabled()) return;
   const domains = [...(await listRoutedDomains())].sort();
+  const file = process.env.SITES_TRAEFIK_FILE as string;
+  const next = buildConfig(domains);
+  // Unchanged file: leave it, so the proxy does not reload for nothing
+  if ((await readFile(file, 'utf8').catch(() => null)) === next) return;
   // In place (truncate + write): the file is a single-file bind mount
-  await writeFile(process.env.SITES_TRAEFIK_FILE as string, buildConfig(domains), 'utf8');
+  await writeFile(file, next, 'utf8');
 }
 
 export async function isRouted(domain: string): Promise<boolean> {

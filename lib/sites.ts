@@ -33,8 +33,11 @@ const globalForSites = globalThis as unknown as {
 export const SITE_COOKIE = 'ycode-site';
 const CACHE_MS = 15_000;
 
-/** Create the registry table when missing. Safe to call repeatedly. */
-async function ensureRegistry(): Promise<void> {
+let registryReady = false;
+
+/** Create the registry tables when missing. Safe to call repeatedly. */
+export async function ensureRegistry(): Promise<void> {
+  if (registryReady) return;
   const knex = await getKnexClient(null);
   await knex.raw(`
     CREATE TABLE IF NOT EXISTS public.ycode_sites (
@@ -47,9 +50,31 @@ async function ensureRegistry(): Promise<void> {
   `);
   // Internal table: no access through the public API (service role bypasses RLS)
   await knex.raw('ALTER TABLE public.ycode_sites ENABLE ROW LEVEL SECURITY');
+
+  // Domains that already have a proxy route (see lib/site-routing.ts)
+  await knex.raw(`
+    CREATE TABLE IF NOT EXISTS public.ycode_routed_domains (
+      domain TEXT PRIMARY KEY,
+      routed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await knex.raw('ALTER TABLE public.ycode_routed_domains ENABLE ROW LEVEL SECURITY');
+  registryReady = true;
 }
 
+/** Schema name used in the registry for the main site (domains only). */
+export const MAIN_SCHEMA = 'public';
+
+/** Registered sites, not including the main site. */
 export async function listSites(): Promise<Site[]> {
+  await ensureRegistry();
+  const knex = await getKnexClient(null);
+  const { rows } = await knex.raw('SELECT * FROM public.ycode_sites WHERE schema_name <> ? ORDER BY created_at', [MAIN_SCHEMA]);
+  return rows as Site[];
+}
+
+/** Every registry row, main site included (used for domain checks). */
+export async function listAllRegistryRows(): Promise<Site[]> {
   await ensureRegistry();
   const knex = await getKnexClient(null);
   const { rows } = await knex.raw('SELECT * FROM public.ycode_sites ORDER BY created_at');
@@ -73,7 +98,7 @@ async function loadSitesCache(): Promise<NonNullable<typeof globalForSites.__sit
   if (rows[0]?.ok) {
     const sites = await knex.raw('SELECT schema_name, domains FROM public.ycode_sites');
     for (const site of sites.rows as Pick<Site, 'schema_name' | 'domains'>[]) {
-      schemas.add(site.schema_name);
+      if (site.schema_name !== MAIN_SCHEMA) schemas.add(site.schema_name);
       for (const domain of site.domains) byHost.set(normalizeHost(domain), site.schema_name);
     }
   }
@@ -111,6 +136,7 @@ export async function resolveTenant(input: {
     const cache = await loadSitesCache();
 
     const byHost = input.host ? cache.byHost.get(normalizeHost(input.host)) : undefined;
+    if (byHost === MAIN_SCHEMA) return null;
     if (byHost) return byHost;
 
     if (isEditorPath(input.pathname) && !isSitesAdminPath(input.pathname)) {
@@ -154,7 +180,8 @@ async function exposeSchemas(schemas: string[]): Promise<void> {
 
 export interface CreateSiteInput {
   name: string;
-  domain: string;
+  /** Optional: a site can be created first and get its domain later. */
+  domain?: string;
 }
 
 /**
@@ -164,10 +191,10 @@ export interface CreateSiteInput {
  */
 export async function createSite(input: CreateSiteInput): Promise<Site> {
   const name = input.name.trim();
-  const domain = normalizeHost(input.domain);
+  const domain = input.domain ? normalizeHost(input.domain) : '';
 
   if (!name) throw new Error('Site name is required');
-  if (!DOMAIN_PATTERN.test(domain)) throw new Error('Invalid domain');
+  if (domain) assertUsableDomain(domain);
 
   const slug = slugify(name);
   if (slug.length < 2) throw new Error('Site name must contain letters or numbers');
@@ -176,9 +203,7 @@ export async function createSite(input: CreateSiteInput): Promise<Site> {
 
   const existing = await listSites();
   if (existing.some((s) => s.schema_name === schema)) throw new Error(`A site named "${name}" already exists`);
-  if (existing.some((s) => s.domains.map(normalizeHost).includes(domain))) {
-    throw new Error(`The domain ${domain} is already used by another site`);
-  }
+  if (domain) await assertDomainFree(domain);
 
   const knex = await getKnexClient(null);
 
@@ -199,30 +224,74 @@ export async function createSite(input: CreateSiteInput): Promise<Site> {
 
   const { rows } = await knex.raw(
     'INSERT INTO public.ycode_sites (name, schema_name, domains) VALUES (?, ?, ?) RETURNING *',
-    [name, schema, [domain]]
+    [name, schema, domain ? [domain] : []]
   );
   invalidateSitesCache();
 
   return rows[0] as Site;
 }
 
-/** Attach another domain to a site. */
-export async function addSiteDomain(schema: string, domainInput: string): Promise<Site> {
-  const domain = normalizeHost(domainInput);
-  if (!DOMAIN_PATTERN.test(domain)) throw new Error('Invalid domain');
+/** Host of the editor (this app's own address), which can not be a site domain. */
+function editorHost(): string | null {
+  try {
+    return process.env.NEXT_PUBLIC_SITE_URL ? normalizeHost(new URL(process.env.NEXT_PUBLIC_SITE_URL).hostname) : null;
+  } catch {
+    return null;
+  }
+}
 
-  const sites = await listSites();
-  const site = sites.find((s) => s.schema_name === schema);
-  if (!site) throw new Error('Site not found');
-  if (sites.some((s) => s.domains.map(normalizeHost).includes(domain))) {
+function assertUsableDomain(domain: string): void {
+  if (!DOMAIN_PATTERN.test(domain)) throw new Error('Invalid domain. Use something like www.example.com');
+  if (domain === editorHost()) throw new Error('This is the address of the editor itself; use another domain');
+}
+
+async function assertDomainFree(domain: string): Promise<void> {
+  const rows = await listAllRegistryRows();
+  if (rows.some((r) => r.domains.map(normalizeHost).includes(domain))) {
     throw new Error(`The domain ${domain} is already used by a site`);
   }
+}
+
+/** Find the registry row that owns a domain. */
+export async function findSiteByDomain(domainInput: string): Promise<Site | null> {
+  const domain = normalizeHost(domainInput);
+  const rows = await listAllRegistryRows();
+  return rows.find((r) => r.domains.map(normalizeHost).includes(domain)) ?? null;
+}
+
+/** Attach another domain to a site (schema `public` = the main site). */
+export async function addSiteDomain(schema: string, domainInput: string): Promise<Site> {
+  const domain = normalizeHost(domainInput);
+  assertUsableDomain(domain);
+  await assertDomainFree(domain);
 
   const knex = await getKnexClient(null);
+  if (schema === MAIN_SCHEMA) {
+    // The main site has no row until it gets its first domain
+    await knex.raw(
+      `INSERT INTO public.ycode_sites (name, schema_name, domains) VALUES ('Main site', ?, '{}')
+       ON CONFLICT (schema_name) DO NOTHING`,
+      [MAIN_SCHEMA]
+    );
+  } else if (!(await listSites()).some((s) => s.schema_name === schema)) {
+    throw new Error('Site not found');
+  }
+
   const { rows } = await knex.raw(
     'UPDATE public.ycode_sites SET domains = array_append(domains, ?) WHERE schema_name = ? RETURNING *',
     [domain, schema]
   );
   invalidateSitesCache();
   return rows[0] as Site;
+}
+
+/** Detach a domain from whichever site owns it. */
+export async function removeSiteDomain(domainInput: string): Promise<void> {
+  const domain = normalizeHost(domainInput);
+  const owner = await findSiteByDomain(domain);
+  if (!owner) throw new Error('Domain not found');
+
+  const knex = await getKnexClient(null);
+  await knex.raw('UPDATE public.ycode_sites SET domains = array_remove(domains, ?) WHERE schema_name = ?', [domain, owner.schema_name]);
+  invalidateSitesCache();
 }

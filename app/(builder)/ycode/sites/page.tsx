@@ -212,6 +212,8 @@ export default function SitesPage() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [toRemove, setToRemove] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<SiteView | null>(null);
+  const [confirmName, setConfirmName] = useState('');
   const sitesRef = useRef<SiteView[] | null>(null);
   const statusRef = useRef<Record<string, DomainStatus>>({});
 
@@ -297,6 +299,18 @@ export default function SitesPage() {
     } finally {
       setAdding(null);
     }
+  }
+
+  async function deleteSite() {
+    if (!toDelete) return;
+    try {
+      await api('/ycode/api/sites', 'DELETE', { schema_name: toDelete.schema_name, confirm_name: confirmName });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao excluir o site');
+    }
+    setToDelete(null);
+    setConfirmName('');
   }
 
   async function removeDomain() {
@@ -385,6 +399,15 @@ export default function SitesPage() {
                   <Button variant="outline" onClick={() => openEditor(site.is_main ? null : site.schema_name)}>
                     <Icon name="pencil" /> Abrir editor
                   </Button>
+                  {!site.is_main && (
+                    <Button
+                      variant="outline"
+                      aria-label={`Excluir o site ${site.name}`}
+                      onClick={() => { setConfirmName(''); setToDelete(site); }}
+                    >
+                      <Icon name="trash" /> Excluir site
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -457,6 +480,27 @@ export default function SitesPage() {
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        onOpenChange={(o) => { if (!o) { setToDelete(null); setConfirmName(''); } }}
+        title="Excluir site?"
+        confirmLabel="Excluir site"
+        cancelLabel="Cancelar"
+        disableConfirm={confirmName.trim() !== (toDelete?.name ?? '\u0000')}
+        onConfirm={deleteSite}
+        onCancel={() => { setToDelete(null); setConfirmName(''); }}
+      >
+        <div className="flex flex-col gap-3 text-sm">
+          <p>
+            Isso apaga <strong>{toDelete?.name}</strong> para sempre: páginas, coleções, configurações e os arquivos enviados.
+            {toDelete && toDelete.domains.length > 0 && ` Os domínios (${toDelete.domains.map((d) => d.domain).join(', ')}) deixam de abrir.`}
+            {' '}Não dá para desfazer.
+          </p>
+          <p>Para confirmar, digite o nome do site:</p>
+          <Input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={toDelete?.name} />
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={toRemove !== null}

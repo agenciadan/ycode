@@ -315,3 +315,42 @@ export async function removeSiteDomain(domainInput: string): Promise<void> {
   await knex.raw('UPDATE public.ycode_sites SET domains = array_remove(domains, ?) WHERE schema_name = ?', [domain, owner.schema_name]);
   invalidateSitesCache();
 }
+
+/**
+ * Delete a site and all of its data: registry row and schema (pages, CMS,
+ * settings) go in one transaction. Returns what the caller must clean up
+ * afterwards: the site's domains (proxy routes) and its uploaded files.
+ * The main site can not be deleted.
+ */
+export async function deleteSite(schema: string): Promise<{ domains: string[]; storagePaths: string[] }> {
+  if (schema === MAIN_SCHEMA) throw new Error('O site principal não pode ser excluído');
+  if (!TENANT_ID_PATTERN.test(schema)) throw new Error('Invalid site');
+
+  const site = (await listSites()).find((s) => s.schema_name === schema);
+  if (!site) throw new Error('Site not found');
+
+  const knex = await getKnexClient(null);
+
+  // Files of this site that no other site uses (best effort, read before the data is gone)
+  const pathsOf = async (sch: string): Promise<string[]> => {
+    try {
+      const { rows } = await knex.raw(`SELECT storage_path FROM "${sch}".assets WHERE storage_path IS NOT NULL`);
+      return (rows as { storage_path: string }[]).map((r) => r.storage_path);
+    } catch {
+      return [];
+    }
+  };
+  const others = (await listSites()).filter((s) => s.schema_name !== schema).map((s) => s.schema_name);
+  const used = new Set<string>();
+  for (const sch of [MAIN_SCHEMA, ...others]) for (const path of await pathsOf(sch)) used.add(path);
+  const storagePaths = (await pathsOf(schema)).filter((path) => !used.has(path));
+
+  await knex.transaction(async (trx) => {
+    await trx.raw('DELETE FROM public.ycode_sites WHERE schema_name = ?', [schema]);
+    await trx.raw(`DROP SCHEMA "${schema}" CASCADE`);
+  });
+  invalidateSitesCache();
+  await exposeSchemas(others);
+
+  return { domains: site.domains, storagePaths };
+}

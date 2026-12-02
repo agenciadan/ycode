@@ -7,6 +7,7 @@ import {
   listAllRegistryRows,
   normalizeHost,
 } from '@/lib/sites';
+import { findForeignRouter } from '@/lib/site-conflicts';
 import { isRouted, listRoutedDomains, routeDomain, routingEnabled } from '@/lib/site-routing';
 
 /**
@@ -35,6 +36,8 @@ export interface DomainStatus {
   ssl: { state: SslState; message?: string };
   /** The domain answers over HTTPS with this app and the right site. */
   online: boolean;
+  /** Another app on this server already serves the domain; it is never connected. */
+  conflict?: boolean;
 }
 
 // Public resolvers: the answer must be what the world sees, not a stale local cache
@@ -93,16 +96,16 @@ async function probe(domain: string, expectedSchema: string): Promise<{ ssl: Dom
     const body = await res.json().catch(() => null) as { ycode?: boolean; site?: string } | null;
     if (res.ok && body?.ycode) {
       if (body.site === expectedSchema) return { ssl: { state: 'ok' }, online: true };
-      return { ssl: { state: 'error', message: 'The domain answers, but with another site' }, online: false };
+      return { ssl: { state: 'error', message: 'O domínio responde, mas com outro site' }, online: false };
     }
-    return { ssl: { state: 'error', message: `The domain answers with HTTP ${res.status}, not from this app` }, online: false };
+    return { ssl: { state: 'error', message: `O domínio responde (HTTP ${res.status}), mas não é este app` }, online: false };
   } catch (error) {
     const cause = (error as { cause?: { code?: string; message?: string } }).cause;
     const text = `${cause?.code ?? ''} ${cause?.message ?? ''} ${(error as Error).message}`;
     if (TLS_ERROR.test(text)) {
-      return { ssl: { state: 'pending', message: 'Issuing the SSL certificate. This usually takes up to 2 minutes.' }, online: false };
+      return { ssl: { state: 'pending', message: 'Emitindo o certificado SSL. Costuma levar até 2 minutos.' }, online: false };
     }
-    return { ssl: { state: 'pending', message: 'Waiting for the domain to answer' }, online: false };
+    return { ssl: { state: 'pending', message: 'Aguardando o domínio responder' }, online: false };
   }
 }
 
@@ -120,13 +123,37 @@ export async function verifyDomain(domainInput: string, options: { force?: boole
   const dns = await checkDns(domain);
 
   let connected = await isRouted(domain);
-  if (!connected && enabled && (dns.ok || options.force)) {
-    await routeDomain(domain);
-    connected = true;
-  }
 
   if (!connected) {
-    return { domain, dns, connected, routing_enabled: enabled, ssl: { state: 'none' }, online: false };
+    if (!dns.ok && !options.force) {
+      return { domain, dns, connected: false, routing_enabled: enabled, ssl: { state: 'none' }, online: false };
+    }
+
+    // Already answered by this app (a route created by hand in the hosting dashboard)
+    const before = await probe(domain, owner.schema_name);
+    if (before.online) {
+      return { domain, dns, connected: true, routing_enabled: enabled, ssl: before.ssl, online: true };
+    }
+
+    // Answered by another app: never add a second route for the same domain
+    const foreign = await findForeignRouter(domain);
+    if (foreign) {
+      return {
+        domain,
+        dns,
+        connected: false,
+        routing_enabled: enabled,
+        ssl: { state: 'error', message: `Este domínio já é servido por outro app deste servidor (${foreign}). Não foi conectado, para não tirar o tráfego dele.` },
+        online: false,
+        conflict: true,
+      };
+    }
+
+    if (!enabled) {
+      return { domain, dns, connected: false, routing_enabled: false, ssl: { state: 'none' }, online: false };
+    }
+    await routeDomain(domain);
+    connected = true;
   }
 
   const { ssl, online } = await probe(domain, owner.schema_name);

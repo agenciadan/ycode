@@ -4,6 +4,7 @@ import { getKnexClient } from '@/lib/knex-client';
 import { TENANT_ID_PATTERN, runWithTenantId } from '@/lib/supabase-server';
 import { runMigrations } from '@/lib/services/migrationService';
 import { runSeeds } from '@/lib/services/seedService';
+import { findForeignRouter } from '@/lib/site-conflicts';
 
 /**
  * Multi-site registry and provisioning.
@@ -33,13 +34,28 @@ const globalForSites = globalThis as unknown as {
 export const SITE_COOKIE = 'ycode-site';
 const CACHE_MS = 15_000;
 
-let registryReady = false;
+let registryPromise: Promise<void> | null = null;
 
-/** Create the registry tables when missing. Safe to call repeatedly. */
-export async function ensureRegistry(): Promise<void> {
-  if (registryReady) return;
-  const knex = await getKnexClient(null);
-  await knex.raw(`
+/**
+ * Create the registry tables when missing. Safe to call repeatedly and
+ * concurrently: one run per process, and an advisory lock across processes
+ * (parallel CREATE TABLE IF NOT EXISTS can still fail on a catalog race).
+ */
+export function ensureRegistry(): Promise<void> {
+  if (!registryPromise) {
+    registryPromise = createRegistryTables().catch((error) => {
+      registryPromise = null;
+      throw error;
+    });
+  }
+  return registryPromise;
+}
+
+async function createRegistryTables(): Promise<void> {
+  const root = await getKnexClient(null);
+  await root.transaction(async (knex) => {
+    await knex.raw('SELECT pg_advisory_xact_lock(727401)');
+    await knex.raw(`
     CREATE TABLE IF NOT EXISTS public.ycode_sites (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name TEXT NOT NULL,
@@ -48,18 +64,18 @@ export async function ensureRegistry(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  // Internal table: no access through the public API (service role bypasses RLS)
-  await knex.raw('ALTER TABLE public.ycode_sites ENABLE ROW LEVEL SECURITY');
+    // Internal table: no access through the public API (service role bypasses RLS)
+    await knex.raw('ALTER TABLE public.ycode_sites ENABLE ROW LEVEL SECURITY');
 
-  // Domains that already have a proxy route (see lib/site-routing.ts)
-  await knex.raw(`
+    // Domains that already have a proxy route (see lib/site-routing.ts)
+    await knex.raw(`
     CREATE TABLE IF NOT EXISTS public.ycode_routed_domains (
       domain TEXT PRIMARY KEY,
       routed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  await knex.raw('ALTER TABLE public.ycode_routed_domains ENABLE ROW LEVEL SECURITY');
-  registryReady = true;
+    await knex.raw('ALTER TABLE public.ycode_routed_domains ENABLE ROW LEVEL SECURITY');
+  });
 }
 
 /** Schema name used in the registry for the main site (domains only). */
@@ -241,14 +257,18 @@ function editorHost(): string | null {
 }
 
 function assertUsableDomain(domain: string): void {
-  if (!DOMAIN_PATTERN.test(domain)) throw new Error('Invalid domain. Use something like www.example.com');
-  if (domain === editorHost()) throw new Error('This is the address of the editor itself; use another domain');
+  if (!DOMAIN_PATTERN.test(domain)) throw new Error('Domínio inválido. Use algo como www.meusite.com.br');
+  if (domain === editorHost()) throw new Error('Este é o endereço do próprio editor; use outro domínio');
 }
 
 async function assertDomainFree(domain: string): Promise<void> {
   const rows = await listAllRegistryRows();
   if (rows.some((r) => r.domains.map(normalizeHost).includes(domain))) {
-    throw new Error(`The domain ${domain} is already used by a site`);
+    throw new Error(`O domínio ${domain} já está em uso por um site`);
+  }
+  const foreign = await findForeignRouter(domain);
+  if (foreign) {
+    throw new Error(`O domínio ${domain} já é servido por outro app neste servidor (${foreign}). Ligá-lo a um site tiraria o tráfego desse app.`);
   }
 }
 

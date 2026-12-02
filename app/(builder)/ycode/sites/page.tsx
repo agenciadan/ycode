@@ -34,6 +34,7 @@ interface DomainStatus {
   routing_enabled: boolean;
   ssl: { state: 'none' | 'pending' | 'ok' | 'error'; message?: string };
   online: boolean;
+  conflict?: boolean;
 }
 
 const POLL_MS = 15_000;
@@ -73,6 +74,7 @@ function StatusBadge({ status }: { status?: DomainStatus }) {
     return <Badge variant="outline"><Spinner className="size-3" /> Verificando</Badge>;
   }
   if (status.online) return <Badge variant="green"><Icon name="lock" className="size-3" /> Online com SSL</Badge>;
+  if (status.conflict) return <Badge variant="destructive">Em uso por outro app</Badge>;
   if (!status.connected) {
     return <Badge variant="outline" className="border-amber-500/50 text-amber-600">Aguardando DNS</Badge>;
   }

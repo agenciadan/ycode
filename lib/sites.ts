@@ -222,7 +222,7 @@ export interface CreateSiteInput {
  */
 export async function createSite(input: CreateSiteInput): Promise<Site> {
   const name = input.name.trim();
-  const domain = input.domain ? normalizeHost(input.domain) : '';
+  let domain = input.domain ? normalizeHost(input.domain) : '';
 
   if (!name) throw new Error('Site name is required');
   if (domain) assertUsableDomain(domain);
@@ -235,6 +235,9 @@ export async function createSite(input: CreateSiteInput): Promise<Site> {
   const existing = await listSites();
   if (existing.some((s) => s.schema_name === schema)) throw new Error(`A site named "${name}" already exists`);
   if (domain) await assertDomainFree(domain);
+
+  // Every site gets an address of its own, so it never depends on the editor's address
+  if (!domain) domain = (await pickDefaultDomain(slug)) ?? '';
 
   const knex = await getKnexClient(null);
 
@@ -260,6 +263,31 @@ export async function createSite(input: CreateSiteInput): Promise<Site> {
   invalidateSitesCache();
 
   return rows[0] as Site;
+}
+
+/**
+ * Own subdomain for a new site: `<name>.<base>`. The base is SITES_DEFAULT_DOMAIN
+ * or the editor's parent domain (ycode.example.com -> example.com), which needs a
+ * wildcard DNS record. Returns null when no base is known or the address is taken.
+ */
+async function pickDefaultDomain(slug: string): Promise<string | null> {
+  let base = process.env.SITES_DEFAULT_DOMAIN?.trim().toLowerCase() || '';
+  if (!base) {
+    const host = editorHost();
+    const labels = host ? host.split('.') : [];
+    if (labels.length >= 3) base = labels.slice(1).join('.');
+  }
+  if (!base) return null;
+  const label = slug.replace(/_/g, '-').replace(/^-+|-+$/g, '');
+  if (!label) return null;
+  const candidate = `${label}.${base}`;
+  try {
+    assertUsableDomain(candidate);
+    await assertDomainFree(candidate);
+    return candidate;
+  } catch {
+    return null;
+  }
 }
 
 /** Host of the editor (this app's own address), which can not be a site domain. */

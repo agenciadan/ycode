@@ -281,6 +281,11 @@ export default function SitesPage() {
       window.open(`https://${own.domain}/ycode`, '_blank', 'noopener');
       return;
     }
+    // A site with its own address is never edited through this one: wait for it to come online
+    if (!site.is_main && site.domains.length > 0) {
+      setError(`O endereço ${site.domains[0].domain} ainda está sendo conectado. Quando ficar "Online com SSL", abra o editor por ele.`);
+      return;
+    }
     try {
       await api('/ycode/api/sites/select', 'POST', { schema_name: site.is_main ? null : site.schema_name });
       window.location.href = '/ycode';
@@ -368,7 +373,7 @@ export default function SitesPage() {
           onChange={(e) => setName(e.target.value)}
         />
         <Input
-          placeholder="Domínio (opcional, pode ser conectado depois), ex.: www.meusite.com.br"
+          placeholder="Domínio próprio (opcional). Sem ele, o site ganha um subdomínio automático"
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
         />

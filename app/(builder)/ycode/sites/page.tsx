@@ -273,10 +273,16 @@ export default function SitesPage() {
     }
   }
 
-  async function openEditor(schema: string | null) {
+  async function openEditor(site: SiteView) {
     setError(null);
+    // A site that is online on its own domain is edited there, not on this address
+    const own = site.is_main ? undefined : site.domains.find((d) => status[d.domain]?.online);
+    if (own) {
+      window.open(`https://${own.domain}/ycode`, '_blank', 'noopener');
+      return;
+    }
     try {
-      await api('/ycode/api/sites/select', 'POST', { schema_name: schema });
+      await api('/ycode/api/sites/select', 'POST', { schema_name: site.is_main ? null : site.schema_name });
       window.location.href = '/ycode';
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao abrir o editor');
@@ -396,7 +402,7 @@ export default function SitesPage() {
                       </a>
                     </Button>
                   )}
-                  <Button variant="outline" onClick={() => openEditor(site.is_main ? null : site.schema_name)}>
+                  <Button variant="outline" onClick={() => openEditor(site)}>
                     <Icon name="pencil" /> Abrir editor
                   </Button>
                   {!site.is_main && (

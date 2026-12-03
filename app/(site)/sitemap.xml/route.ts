@@ -19,6 +19,7 @@ import { groupTranslationsByLocale, keyTranslations } from '@/lib/locale-runtime
 import { normalizeSitemapSettings } from '@/lib/sitemap-settings';
 import { generateSitemapUrls, generateSitemapXml } from '@/lib/sitemap-utils';
 import { getRequestOrigin, getSiteBaseUrl } from '@/lib/url-utils';
+import { getSiteUrlContext } from '@/lib/site-origin';
 import type { SitemapSettings, Translation, CollectionItem } from '@/types';
 
 // Reads the request origin, so it can never be prerendered at build time
@@ -59,7 +60,7 @@ export async function GET() {
 
     // Auto-generate sitemap
     const requestOrigin = getRequestOrigin(await headers());
-    const baseUrl = getSiteBaseUrl({ globalCanonicalUrl, requestOrigin }) || '';
+    const baseUrl = getSiteBaseUrl({ globalCanonicalUrl, requestOrigin, ...(await getSiteUrlContext()) }) || '';
 
     // Fetch published pages and folders
     const [pages, folders, locales] = await Promise.all([

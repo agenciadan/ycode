@@ -17,6 +17,7 @@ import PasswordForm from '@/components/PasswordForm';
 import { getSettingByKey } from '@/lib/repositories/settingsRepository';
 import { parseAuthCookie, getPasswordProtection, fetchFoldersForAuth } from '@/lib/page-auth';
 import { getSiteBaseUrl } from '@/lib/url-utils';
+import { getSiteUrlContext } from '@/lib/site-origin';
 import { getOffCanonicalDynamicRedirect } from '@/lib/hreflang-utils';
 import { matchRedirect } from '@/lib/redirect-utils';
 import type { PageFolder, Translation, Redirect as RedirectType } from '@/types';
@@ -345,12 +346,14 @@ export default async function Page({ params }: PageProps) {
     }
   }
 
+  const siteUrlContext = await getSiteUrlContext();
+
   return (
     <>
       <PaginationSeoLinks
         layers={pageLayers.layers || []}
         basePath={currentPath}
-        baseUrl={getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl })}
+        baseUrl={getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl, ...siteUrlContext })}
       />
       <PageRenderer
         page={page}
@@ -421,7 +424,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug?: st
         globalSeoSettings: globalSettings,
         translations: data.translations,
       }),
-      baseUrl: getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl }),
+      baseUrl: getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl, ...(await getSiteUrlContext()) }),
     }),
     [isHomepage ? 'data-for-route-/-meta' : `data-for-route-/${slugPath}-meta`],
     { tags: [routeTag, 'all-pages'], revalidate: false }

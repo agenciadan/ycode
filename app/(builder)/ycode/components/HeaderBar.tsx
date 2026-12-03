@@ -82,6 +82,15 @@ export default function HeaderBar({
 }: HeaderBarProps) {
   const router = useRouter();
   const pathname = usePathname();
+  // The sites dashboard belongs to the main editor address only: a site edited
+  // on its own domain has no link to it.
+  const [showSitesPanel, setShowSitesPanel] = useState(false);
+  useEffect(() => {
+    fetch('/.well-known/ycode-site', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => setShowSitesPanel(j?.site === 'public'))
+      .catch(() => setShowSitesPanel(false));
+  }, []);
   const pageDropdownRef = useRef<HTMLDivElement>(null);
   const { isEditor, canManageSettings, canManageMembers } = useRole();
   const editorSidebarTab = useEditorStore((s) => s.activeSidebarTab);
@@ -454,12 +463,16 @@ export default function HeaderBar({
                 <DropdownMenuSeparator />
               </>
             )}
-            <DropdownMenuItem
-              onClick={() => router.push('/ycode/sites')}
-            >
-              Sites (painel)
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {showSitesPanel && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => router.push('/ycode/sites')}
+                >
+                  Sites (painel)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
 
             {canManageSettings && (
               <DropdownMenuItem

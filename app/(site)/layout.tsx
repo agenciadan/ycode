@@ -8,6 +8,7 @@ import { parsePathnameForPageHead } from '@/lib/page-head-path';
 import { resolveHtmlLang } from '@/lib/resolve-html-lang';
 import { getTenantIdFromHeaders } from '@/lib/supabase-server';
 import { getSiteBaseUrl } from '@/lib/url-utils';
+import { getSiteUrlContext } from '@/lib/site-origin';
 
 export async function generateMetadata(): Promise<Metadata> {
   const [siteMetadata, headersList, resolvedTenantId] = await Promise.all([
@@ -47,6 +48,7 @@ export default async function SiteLayout({
 
   const baseUrl = getSiteBaseUrl({
     globalCanonicalUrl: globalSettings?.globalCanonicalUrl ?? null,
+    ...(await getSiteUrlContext()),
   });
 
   return (

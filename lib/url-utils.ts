@@ -4,6 +4,10 @@
  * Priority: globalCanonicalUrl > primaryDomainUrl > NEXT_PUBLIC_SITE_URL
  *         > VERCEL_PROJECT_PRODUCTION_URL > VERCEL_URL > requestOrigin
  *
+ * `isolated` (a site that is not the default one) skips the deployment-wide
+ * addresses (NEXT_PUBLIC_SITE_URL, Vercel): a site must never point at the
+ * editor's own address.
+ *
  * `requestOrigin` is a last-resort fallback (client-controllable) used when
  * nothing is configured, so absolute URLs can still be emitted on self-hosted
  * deploys without env vars or a canonical URL.
@@ -12,13 +16,17 @@ export function getSiteBaseUrl(options?: {
   globalCanonicalUrl?: string | null;
   primaryDomainUrl?: string | null;
   requestOrigin?: string | null;
+  isolated?: boolean;
 }): string | null {
+  const shared = options?.isolated
+    ? null
+    : process.env.NEXT_PUBLIC_SITE_URL
+      || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null)
+      || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null);
   const raw =
     options?.globalCanonicalUrl
     || options?.primaryDomainUrl
-    || process.env.NEXT_PUBLIC_SITE_URL
-    || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null)
-    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
+    || shared
     || options?.requestOrigin
     || null;
 

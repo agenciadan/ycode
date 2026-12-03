@@ -1,6 +1,7 @@
 import { revalidateTag, revalidatePath } from 'next/cache';
 import { invalidateByTag } from '@vercel/functions';
-import { buildRedirectsTag, GLOBAL_SETTINGS_TAG } from '@/lib/cache-tags';
+import { buildAllPagesTag, buildGlobalSettingsTag, buildRedirectsTag, buildRouteTag } from '@/lib/cache-tags';
+import { getTenantIdFromHeaders } from '@/lib/supabase-server';
 import { isCurrentWarmRun, orderRoutesForWarming } from '@/lib/cache-warm-utils';
 import { getSettingByKey, setSetting } from '@/lib/repositories/settingsRepository';
 import { getSupabaseAdmin, getSupabaseConfig } from '@/lib/supabase-server';
@@ -99,7 +100,7 @@ export async function purgeTagsOnVercel(tags: string[]): Promise<void> {
  * @param routePath - Route path (without leading slash for tag, with for path)
  */
 export async function invalidatePage(routePath: string): Promise<boolean> {
-  const tag = `route-/${routePath}`;
+  const tag = buildRouteTag(await getTenantIdFromHeaders(), routePath);
   try {
     if (process.env.VERCEL === '1') {
       await invalidateByTag(tag);
@@ -122,7 +123,8 @@ export async function invalidatePage(routePath: string): Promise<boolean> {
 export async function invalidatePages(routePaths: string[]): Promise<boolean> {
   if (routePaths.length === 0) return true;
   try {
-    const tags = routePaths.map((p) => `route-/${p}`);
+    const tenant = await getTenantIdFromHeaders();
+    const tags = routePaths.map((p) => buildRouteTag(tenant, p));
     if (process.env.VERCEL === '1') {
       // Chunked to respect Vercel's 16-tags-per-purge cap — without this,
       // routes beyond the first 16 (common when a dynamic CMS page expands to
@@ -151,7 +153,7 @@ export async function invalidateRedirects(changedPaths: string[] | null): Promis
     return;
   }
 
-  const tag = buildRedirectsTag();
+  const tag = buildRedirectsTag(await getTenantIdFromHeaders());
   if (process.env.VERCEL === '1') {
     await invalidateByTag(tag);
   } else {
@@ -166,14 +168,16 @@ export async function invalidateRedirects(changedPaths: string[] | null): Promis
  */
 export async function clearAllCache(): Promise<void> {
   try {
+    // Each site has its own sweep-all tag, so publishing one site never purges another
+    const allPagesTag = buildAllPagesTag(await getTenantIdFromHeaders());
     if (process.env.VERCEL === '1') {
       // Vercel: direct CDN purge by the 'all-pages' tag set on every page
       // response. Covers CDN, Runtime, and Data caches in one call. Avoids
       // revalidateTag's cascade bug (#63509).
-      await invalidateByTag('all-pages');
+      await invalidateByTag(allPagesTag);
     } else {
       // Self-hosted: clear Next.js's in-process caches.
-      revalidateTag('all-pages', { expire: 0 });
+      revalidateTag(allPagesTag, { expire: 0 });
       revalidatePath('/', 'layout');
     }
   } catch (error) {
@@ -617,10 +621,11 @@ export async function selectiveInvalidation(
  */
 export async function invalidateGlobalSettings(): Promise<boolean> {
   try {
+    const tag = buildGlobalSettingsTag(await getTenantIdFromHeaders());
     if (process.env.VERCEL === '1') {
-      await invalidateByTag(GLOBAL_SETTINGS_TAG);
+      await invalidateByTag(tag);
     } else {
-      revalidateTag(GLOBAL_SETTINGS_TAG, { expire: 0 });
+      revalidateTag(tag, { expire: 0 });
     }
     return true;
   } catch (error) {

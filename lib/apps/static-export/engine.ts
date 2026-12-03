@@ -184,8 +184,10 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
     // non-default published locale (writing to `<code>/...`).
     const defaultLocale = locales.find((l) => l.is_default) ?? null
     const additionalLocales = locales.filter((l) => !l.is_default)
+    const { getSiteUrlContext } = await import('@/lib/site-origin')
     const siteBaseUrl = getSiteBaseUrl({
       globalCanonicalUrl: typeof globalCanonicalUrl === 'string' ? globalCanonicalUrl : null,
+      ...(await getSiteUrlContext()),
     })
 
     const translationsByLocale = new Map<string, Record<string, Translation>>()

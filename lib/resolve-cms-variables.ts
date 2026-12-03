@@ -39,7 +39,13 @@ export interface ResolveCustomCodeOptions {
 async function resolveSiteBaseUrl(options: ResolveCustomCodeOptions): Promise<string | null> {
   const { getSettingByKey } = await import('@/lib/repositories/settingsRepository');
   const globalCanonicalUrl = await getSettingByKey('global_canonical_url', options.tenantId).catch(() => null);
-  return getSiteBaseUrl({ globalCanonicalUrl, primaryDomainUrl: options.primaryDomainUrl });
+  const { getSiteUrlContext } = await import('@/lib/site-origin');
+  const siteUrl = await getSiteUrlContext();
+  return getSiteBaseUrl({
+    globalCanonicalUrl,
+    primaryDomainUrl: options.primaryDomainUrl ?? siteUrl.primaryDomainUrl,
+    isolated: siteUrl.isolated,
+  });
 }
 
 /**

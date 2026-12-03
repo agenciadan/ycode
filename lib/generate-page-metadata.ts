@@ -319,9 +319,12 @@ export async function generatePageMetadata(
   const seoSettings = options.globalSeoSettings || await fetchGlobalPageSettings(isPreview);
 
   if (!isPreview) {
+    const { getSiteUrlContext } = await import('@/lib/site-origin');
+    const siteUrl = await getSiteUrlContext();
     siteBaseUrl = getSiteBaseUrl({
       globalCanonicalUrl: seoSettings.globalCanonicalUrl,
-      primaryDomainUrl,
+      primaryDomainUrl: primaryDomainUrl ?? siteUrl.primaryDomainUrl,
+      isolated: siteUrl.isolated,
     });
 
     const suffix = pageQuery ? `?${pageQuery}` : '';

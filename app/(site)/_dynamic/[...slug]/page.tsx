@@ -14,6 +14,7 @@ import { buildCanonicalPaginationQueryString } from '@/lib/pagination-url-utils'
 import { matchRedirect } from '@/lib/redirect-utils';
 import { getTenantIdFromHeaders } from '@/lib/supabase-server';
 import { getSiteBaseUrl } from '@/lib/url-utils';
+import { getSiteUrlContext } from '@/lib/site-origin';
 import type { Redirect as RedirectType } from '@/types';
 
 // Internal pagination path: always dynamic/no-store.
@@ -116,13 +117,15 @@ export default async function DynamicSlugPage({ params, searchParams }: DynamicS
     }
   }
 
+  const siteUrlContext = await getSiteUrlContext();
+
   return (
     <>
       <PaginationSeoLinks
         layers={pageLayers.layers || []}
         basePath={currentPath}
         queryString={queryString}
-        baseUrl={getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl })}
+        baseUrl={getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl, ...siteUrlContext })}
       />
       <PageRenderer
         page={page}
@@ -186,7 +189,7 @@ export async function generateMetadata({ params, searchParams }: DynamicSlugPage
     translations: data.translations,
   });
 
-  const baseUrl = getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl });
+  const baseUrl = getSiteBaseUrl({ globalCanonicalUrl: globalSettings.globalCanonicalUrl, ...(await getSiteUrlContext()) });
   if (baseUrl) {
     try { metadata.metadataBase = new URL(baseUrl); } catch { /* invalid URL */ }
   }

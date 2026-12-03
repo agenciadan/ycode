@@ -170,6 +170,17 @@ export async function resolveTenant(input: {
   }
 }
 
+/** The domain a site is published on (first one registered), or null. */
+export async function getSitePrimaryDomain(schema: string): Promise<string | null> {
+  try {
+    const cache = await loadSitesCache();
+    for (const [host, owner] of cache.byHost) if (owner === schema) return host;
+  } catch {
+    // fall through: no domain known
+  }
+  return null;
+}
+
 /** True when the schema is a registered site. */
 export async function isRegisteredSite(schema: string): Promise<boolean> {
   return (await loadSitesCache()).schemas.has(schema);

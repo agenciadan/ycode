@@ -9,6 +9,7 @@ import { headers } from 'next/headers';
 import { getSettingsByKeys } from '@/lib/repositories/settingsRepository';
 import { credentials } from '@/lib/credentials';
 import { getRequestOrigin, getSiteBaseUrl } from '@/lib/url-utils';
+import { getSiteUrlContext } from '@/lib/site-origin';
 import { tagResponseForPublish } from '@/lib/response-cache-tag';
 import { normalizeSitemapSettings } from '@/lib/sitemap-settings';
 
@@ -23,7 +24,7 @@ export async function GET() {
 
     const hasSupabaseCredentials = await credentials.exists();
     if (!hasSupabaseCredentials) {
-      const baseUrl = getSiteBaseUrl({ requestOrigin }) || '';
+      const baseUrl = getSiteBaseUrl({ requestOrigin, ...(await getSiteUrlContext()) }) || '';
       const fallback = `# Default robots.txt
 User-agent: *
 Allow: /
@@ -42,7 +43,7 @@ Sitemap: ${baseUrl}/sitemap.xml`;
 
     const allSettings = await getSettingsByKeys(['robots_txt', 'sitemap', 'global_canonical_url']);
     const sitemapEnabled = normalizeSitemapSettings(allSettings.sitemap).mode !== 'none';
-    const baseUrl = getSiteBaseUrl({ globalCanonicalUrl: allSettings.global_canonical_url, requestOrigin }) || '';
+    const baseUrl = getSiteBaseUrl({ globalCanonicalUrl: allSettings.global_canonical_url, requestOrigin, ...(await getSiteUrlContext()) }) || '';
 
     let content: string;
 

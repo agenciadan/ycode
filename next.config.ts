@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
   trailingSlash: false,
   staticPageGenerationTimeout: 120,
   experimental: {
+    // Optional cap on build workers (set in low-memory builds)
+    ...(process.env.BUILD_CPUS ? { cpus: Number(process.env.BUILD_CPUS) } : {}),
     proxyClientMaxBodySize: '500mb',
   },
   images: {

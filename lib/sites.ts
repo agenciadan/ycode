@@ -123,9 +123,13 @@ async function loadSitesCache(): Promise<NonNullable<typeof globalForSites.__sit
   return globalForSites.__sitesCache;
 }
 
-/** Paths that belong to the editor (builder UI, its API, previews, templates). */
+/**
+ * Paths that belong to the editor (builder UI, its API, previews, templates).
+ * `/a/` is the image proxy: the editor shows uploaded images through it, so it
+ * must read the same site the editor is working on.
+ */
 function isEditorPath(pathname: string): boolean {
-  return pathname.startsWith('/ycode') || pathname.startsWith('/api/templates');
+  return pathname.startsWith('/ycode') || pathname.startsWith('/api/templates') || pathname.startsWith('/a/');
 }
 
 /** The sites dashboard always works on the main site, whatever site is selected. */

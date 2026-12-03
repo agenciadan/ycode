@@ -75,9 +75,9 @@ export async function GET(
 
     const requestedName = name.join('/');
     const redirectToCanonical = (canonicalPath: string) => {
-      const redirectUrl = new URL(canonicalPath, url.origin);
-      redirectUrl.search = url.search;
-      return Response.redirect(redirectUrl.toString(), 301);
+      // Relative Location: request.url carries the container's internal address
+      // (localhost:PORT), which the browser can not reach.
+      return new Response(null, { status: 301, headers: { Location: `${canonicalPath}${url.search}` } });
     };
 
     // Inline SVGs live in the `content` column rather than storage. Serve the
